@@ -34,7 +34,13 @@ const MONTH_LABELS = {
 };
 
 const ALL_MONTHS = Object.keys(RAW_DATA);
+
 const ACTIVE_USERS = {"2025-06":{"app":141,"eurochem":92,"umm2":22,"pioneer":73,"sminex":160,"hals":20,"mrgroup":34,"hg":19},"2025-07":{"app":140,"eurochem":91,"umm2":21,"pioneer":77,"sminex":170,"hals":21,"mrgroup":14,"hg":28},"2025-08":{"app":138,"eurochem":93,"umm2":25,"pioneer":81,"sminex":180,"hals":21,"mrgroup":3,"hg":31,"talan":5},"2025-09":{"app":155,"eurochem":81,"umm2":27,"pioneer":85,"sminex":192,"hals":20,"mrgroup":3,"hg":27,"talan":8,"gsp":4},"2025-10":{"app":127,"eurochem":92,"umm2":28,"pioneer":88,"sminex":205,"hals":30,"mrgroup":11,"hg":35,"talan":12,"gsp":6,"sezar":1,"sgk":1},"2025-11":{"app":154,"eurochem":99,"umm2":25,"pioneer":87,"sminex":220,"hals":33,"mrgroup":15,"hg":32,"talan":16,"gsp":7,"sezar":7,"sgk":9},"2025-12":{"app":138,"eurochem":105,"umm2":29,"pioneer":84,"sminex":231,"hals":42,"mrgroup":21,"hg":38,"talan":17,"gsp":11,"sezar":5,"sgk":5},"2026-01":{"app":130,"eurochem":87,"umm2":26,"pioneer":86,"sminex":241,"hals":41,"mrgroup":16,"hg":33,"talan":14,"gsp":7,"sezar":10,"sgk":0},"2026-02":{"app":147,"eurochem":94,"umm2":24,"pioneer":79,"sminex":251,"hals":45,"mrgroup":26,"hg":47,"talan":18,"gsp":6,"sezar":1,"sgk":0},"2026-03":{"app":144,"eurochem":100,"umm2":31,"pioneer":94,"sminex":261,"hals":48,"mrgroup":25,"hg":36,"talan":23,"gsp":6,"sezar":3,"sgk":0},"2026-04":{"app":135,"eurochem":98,"umm2":32,"pioneer":123,"sminex":283,"hals":58,"mrgroup":30,"hg":22,"talan":21,"gsp":5,"sezar":5,"sgk":0},"2026-05":{"app":155,"eurochem":79,"umm2":29,"pioneer":125,"sminex":312,"hals":58,"mrgroup":41,"hg":33,"talan":23,"gsp":5,"sezar":3,"sgk":0},"2026-06":{"app":146,"eurochem":86,"umm2":28,"pioneer":122,"sminex":323,"hals":61,"mrgroup":45,"hg":39,"talan":26,"gsp":3,"sezar":4,"sgk":0,"isource":1},"2026-07":{"app":139,"eurochem":41,"umm2":25,"pioneer":131,"sminex":339,"hals":63,"mrgroup":40,"hg":49,"talan":30,"gsp":3,"sezar":4,"sgk":0,"isource":1},"2026-08":{"app":127,"eurochem":50,"umm2":28,"pioneer":136,"sminex":364,"hals":64,"mrgroup":48,"hg":45,"talan":32,"gsp":3,"sezar":4,"sgk":0,"isource":0},"2026-09":{"app":137,"eurochem":67,"umm2":21,"pioneer":128,"sminex":382,"hals":67,"mrgroup":57,"hg":61,"talan":29,"gsp":0,"sezar":6,"sgk":0,"isource":0},"2026-10":{"app":137,"eurochem":77,"umm2":21,"pioneer":136,"sminex":343,"hals":65,"mrgroup":62,"hg":64,"talan":31,"gsp":0,"sezar":25,"sgk":0,"isource":0},"2026-11":{"app":138,"eurochem":75,"umm2":22,"pioneer":146,"sminex":336,"hals":70,"mrgroup":53,"hg":65,"talan":28,"gsp":0,"sezar":33,"sgk":0,"isource":3}};
+// All servers that appear in tickets or in the active-users data
+const ALL_SERVERS = [...new Set([
+  ...Object.values(RAW_DATA).flatMap(d => Object.keys(d.serverTotals)),
+  ...Object.values(ACTIVE_USERS).flatMap(a => Object.keys(a)),
+])].sort();
 
 const MONTH_NAMES = ["январь","февраль","март","апрель","май","июнь","июль","август","сентябрь","октябрь","ноябрь","декабрь"];
 const MONTH_ABBR  = ["янв","фев","мар","апр","май","июн","июл","авг","сен","окт","ноя","дек"];
@@ -150,6 +156,7 @@ export default function App() {
   const [selectedMonths, setSelectedMonths] = useState(["2026-11"]);
   const [sortKey, setSortKey] = useState("ticketsTotal");
   const [sortDir, setSortDir] = useState("desc");
+  const [selectedServers, setSelectedServers] = useState([...ALL_SERVERS]);
 
   useEffect(() => { document.title = "Support Dashboard"; }, []);
 
@@ -161,6 +168,13 @@ export default function App() {
   const selectAll = () => setSelectedMonths([...ALL_MONTHS]);
   const selectNone = () => setSelectedMonths([ALL_MONTHS[ALL_MONTHS.length - 1]]);
 
+  const toggleServer = (s) => {
+    setSelectedServers(prev =>
+      prev.includes(s) ? (prev.length > 1 ? prev.filter(x => x !== s) : prev) : [...prev, s]
+    );
+  };
+  const selectAllServers = () => setSelectedServers([...ALL_SERVERS]);
+
   const aggregated = useMemo(() => {
     const months = [...selectedMonths].sort();          // chronological column order
     const serverSet = new Set();                        // union of servers across months
@@ -170,24 +184,35 @@ export default function App() {
     const activeMonthTotal = {};                        // month -> total active users (new file)
     const rateMonthTotal = {};                          // month -> contact rate (totals)
     let totalTickets = 0, attributedTickets = 0;
+    const srvFilter = new Set(selectedServers);
+    const allServers = ALL_SERVERS.every(s => srvFilter.has(s));
 
     for (const m of months) {
       const d = RAW_DATA[m];
-      totalTickets += d.totalTickets;
-      usersMonthTotal[m] = d.uniqueUsers;
       let monthAttr = 0;
       for (const [srv, { tickets }] of Object.entries(d.serverTotals)) {
+        if (!srvFilter.has(srv)) continue;
         serverSet.add(srv);
         monthAttr += tickets;
       }
       ticketsMonthTotal[m] = monthAttr;
       attributedTickets += monthAttr;
-      for (const user of Object.keys(d.users)) allUserSet.add(user);
-      // active users that month (sum across servers present in the active-users file)
+      // users who contacted support from at least one of the selected servers
+      let monthUsers = 0;
+      for (const [user, bySrv] of Object.entries(d.users)) {
+        if (!allServers && !Object.keys(bySrv).some(s => srvFilter.has(s))) continue;
+        allUserSet.add(user);
+        monthUsers++;
+      }
+      // with all servers selected keep the month totals from the source (incl. tickets without a server)
+      totalTickets += allServers ? d.totalTickets : monthAttr;
+      usersMonthTotal[m] = allServers ? d.uniqueUsers : monthUsers;
+      // active users that month (sum across selected servers present in the active-users file)
       const au = ACTIVE_USERS[m];
-      if (au) {
-        for (const srv of Object.keys(au)) serverSet.add(srv);
-        const sum = Object.values(au).reduce((a, b) => a + b, 0);
+      const auSel = au ? Object.entries(au).filter(([srv]) => srvFilter.has(srv)) : [];
+      if (auSel.length) {
+        for (const [srv] of auSel) serverSet.add(srv);
+        const sum = auSel.reduce((a, [, v]) => a + v, 0);
         activeMonthTotal[m] = sum;
         rateMonthTotal[m] = sum > 0 ? usersMonthTotal[m] / sum : null;
       } else {
@@ -239,10 +264,11 @@ export default function App() {
       ticketsMonthTotal, usersMonthTotal, activeMonthTotal, rateMonthTotal,
       uniqueUsers: allUserSet.size,
       totalTickets,
-      noServerTickets: totalTickets - attributedTickets,
+      noServerTickets: allServers ? totalTickets - attributedTickets : 0,
+      allServers,
       maxT, maxU, maxAU, maxCR,
     };
-  }, [selectedMonths]);
+  }, [selectedMonths, selectedServers]);
 
   const handleSort = (key) => {
     if (sortKey===key) setSortDir(d=>d==="asc"?"desc":"asc");
@@ -320,6 +346,35 @@ export default function App() {
             <div style={{ display:"flex", gap:6, flexShrink:0 }}>
               <button onClick={selectAll} style={{ padding:"5px 11px", borderRadius:4, fontSize:11, cursor:"pointer", border:"1px solid #dfe3e7", background:"#fff", color:"#6b7680", fontFamily:"inherit", fontWeight:600 }}>Все</button>
               <button onClick={selectNone} style={{ padding:"5px 11px", borderRadius:4, fontSize:11, cursor:"pointer", border:"1px solid #dfe3e7", background:"#fff", color:"#6b7680", fontFamily:"inherit", fontWeight:600 }}>Сброс</button>
+            </div>
+          </div>
+        </div>
+
+        {/* Server filter */}
+        <div style={{ background:"#fff", border:"1px solid #dfe3e7", borderRadius:8, padding:"14px 16px", marginBottom:16, boxShadow:"0 1px 3px rgba(0,0,0,0.04)" }}>
+          <div style={{ display:"flex", alignItems:"center", gap:12, flexWrap:"wrap" }}>
+            <span style={{ fontSize:11, color:"#8a939b", letterSpacing:"0.08em", textTransform:"uppercase", flexShrink:0, fontWeight:600 }}>Фильтр по серверам</span>
+            <div style={{ display:"flex", flexWrap:"wrap", gap:6, flex:1 }}>
+              {ALL_SERVERS.map(s => {
+                const active = selectedServers.includes(s);
+                const c = SERVER_COLORS[s] || "#8a939b";
+                return (
+                  <button key={s} onClick={()=>toggleServer(s)} style={{
+                    display:"inline-flex", alignItems:"center", gap:6,
+                    padding:"5px 11px", borderRadius:4, fontSize:12, fontWeight:600, cursor:"pointer",
+                    border: active ? `1px solid ${GRAPHITE}` : "1px solid #dfe3e7",
+                    background: active ? GRAPHITE : "#fff",
+                    color: active ? "#fff" : "#6b7680",
+                    transition:"all 0.15s", fontFamily:"inherit"
+                  }}>
+                    <span style={{ width:8, height:8, borderRadius:"50%", background:c, opacity: active ? 1 : 0.5 }} />
+                    {s}
+                  </button>
+                );
+              })}
+            </div>
+            <div style={{ display:"flex", gap:6, flexShrink:0 }}>
+              <button onClick={selectAllServers} style={{ padding:"5px 11px", borderRadius:4, fontSize:11, cursor:"pointer", border:"1px solid #dfe3e7", background:"#fff", color:"#6b7680", fontFamily:"inherit", fontWeight:600 }}>Все</button>
             </div>
           </div>
         </div>
@@ -452,6 +507,9 @@ export default function App() {
           )}
           <div>• В строке ИТОГО «уникальных пользователей» за месяц — это число различных пользователей за месяц с учётом дедупликации; оно может быть меньше суммы по серверам, так как один пользователь может обращаться с разных серверов.</div>
           <div>• <b style={{ color:PURPLE }}>Contact rate</b> = уникальные пользователи в Usedesk ÷ активные пользователи (из файла «Активные пользователи»). Может превышать 100%, если обращавшихся больше, чем числится активных. «—» — нет данных по активным пользователям (например, за май 2025) либо их 0.</div>
+          {!aggregated.allServers && (
+            <div>• Включён фильтр по серверам ({selectedServers.length} из {ALL_SERVERS.length}): карточки, ИТОГО и Contact rate посчитаны только по выбранным серверам. Пользователь учитывается, если обращался хотя бы с одного выбранного сервера.</div>
+          )}
           {aggregated.noServerTickets > 0 && (
             <div>• {aggregated.noServerTickets} обращений за выбранный период не имеют указанного сервера и не вошли в разбивку (всего обращений: {aggregated.totalTickets}).</div>
           )}
