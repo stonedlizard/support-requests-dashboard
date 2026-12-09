@@ -157,6 +157,8 @@ export default function App() {
   const [sortKey, setSortKey] = useState("ticketsTotal");
   const [sortDir, setSortDir] = useState("desc");
   const [selectedServers, setSelectedServers] = useState([...ALL_SERVERS]);
+  // Contact rate numerator: "users" = unique users with tickets, "tickets" = number of tickets
+  const [crMode, setCrMode] = useState("users");
 
   useEffect(() => { document.title = "Support Dashboard"; }, []);
 
@@ -214,7 +216,7 @@ export default function App() {
         for (const [srv] of auSel) serverSet.add(srv);
         const sum = auSel.reduce((a, [, v]) => a + v, 0);
         activeMonthTotal[m] = sum;
-        rateMonthTotal[m] = sum > 0 ? usersMonthTotal[m] / sum : null;
+        rateMonthTotal[m] = sum > 0 ? (crMode === "tickets" ? ticketsMonthTotal[m] : usersMonthTotal[m]) / sum : null;
       } else {
         activeMonthTotal[m] = null;
         rateMonthTotal[m] = null;
@@ -232,7 +234,7 @@ export default function App() {
         ticketsTotal += t[m];
         const a = ACTIVE_USERS[m] ? ACTIVE_USERS[m][srv] : undefined;
         au[m] = (a === undefined) ? null : a;
-        cr[m] = au[m] > 0 ? u[m] / au[m] : null;
+        cr[m] = au[m] > 0 ? (crMode === "tickets" ? t[m] : u[m]) / au[m] : null;
       }
       const row = { server: srv, t, u, au, cr, ticketsTotal };
       if (months.length === 2) {
@@ -268,7 +270,7 @@ export default function App() {
       allServers,
       maxT, maxU, maxAU, maxCR,
     };
-  }, [selectedMonths, selectedServers]);
+  }, [selectedMonths, selectedServers, crMode]);
 
   const handleSort = (key) => {
     if (sortKey===key) setSortDir(d=>d==="asc"?"desc":"asc");
@@ -295,7 +297,7 @@ export default function App() {
     { id:"t",  label:"ОБРАЩЕНИЙ",                color:TEAL,   kind:"num",  max:aggregated.maxT,  deltaKey:"dTickets", total:(m)=>aggregated.ticketsMonthTotal[m], totalDelta:dTicketsTotal },
     { id:"u",  label:"УНИКАЛЬНЫХ ПОЛЬЗОВАТЕЛЕЙ", color:ORANGE, kind:"num",  max:aggregated.maxU,  deltaKey:"dUsers",   total:(m)=>aggregated.usersMonthTotal[m],   totalDelta:compare?aggregated.compare.usersDelta:null },
     { id:"au", label:"АКТИВНЫХ ПОЛЬЗОВАТЕЛЕЙ",    color:BLUE,   kind:"num",  max:aggregated.maxAU, deltaKey:"dActive",  total:(m)=>aggregated.activeMonthTotal[m],  totalDelta:compare?aggregated.compare.activeDelta:null, nullable:true, invertDelta:true },
-    { id:"cr", label:"CONTACT RATE",             color:PURPLE, kind:"rate", max:aggregated.maxCR, deltaKey:"dRate",    total:(m)=>aggregated.rateMonthTotal[m],    totalDelta:compare?aggregated.compare.rateDelta:null, fmt:ratePctDelta },
+    { id:"cr", label: crMode === "tickets" ? "CONTACT RATE (ОБРАЩЕНИЯ)" : "CONTACT RATE (ПОЛЬЗОВАТЕЛИ)", color:PURPLE, kind:"rate", max:aggregated.maxCR, deltaKey:"dRate",    total:(m)=>aggregated.rateMonthTotal[m],    totalDelta:compare?aggregated.compare.rateDelta:null, fmt:ratePctDelta },
   ];
   const colsPerGroup = months.length + (compare ? 1 : 0);
 
@@ -392,6 +394,29 @@ export default function App() {
               <div style={{ fontSize:28, fontWeight:700, color:c.accent, lineHeight:1 }}>{c.value}</div>
             </div>
           ))}
+        </div>
+
+        {/* Contact rate mode switch */}
+        <div style={{ display:"flex", alignItems:"center", gap:10, flexWrap:"wrap", marginBottom:10 }}>
+          <span style={{ fontSize:11, color:"#8a939b", letterSpacing:"0.08em", textTransform:"uppercase", fontWeight:600 }}>Contact rate считать по</span>
+          <div style={{ display:"inline-flex", border:`1px solid ${PURPLE}`, borderRadius:4, overflow:"hidden" }}>
+            {[
+              { id:"users",   label:"Уникальным пользователям" },
+              { id:"tickets", label:"Обращениям" },
+            ].map(o => {
+              const active = crMode === o.id;
+              return (
+                <button key={o.id} onClick={()=>setCrMode(o.id)} style={{
+                  padding:"5px 12px", fontSize:12, fontWeight:600, cursor:"pointer", border:"none",
+                  background: active ? PURPLE : "#fff", color: active ? "#fff" : "#6b7680",
+                  fontFamily:"inherit", transition:"all 0.15s"
+                }}>{o.label}</button>
+              );
+            })}
+          </div>
+          <span style={{ fontSize:12, color:"#8a939b" }}>
+            {crMode === "tickets" ? "обращения ÷ активные пользователи" : "уникальные пользователи с обращениями ÷ активные пользователи"}
+          </span>
         </div>
 
         {/* Server breakdown table — one column per selected month */}
@@ -506,7 +531,7 @@ export default function App() {
             <div>• Δ — разница между месяцами: {MONTH_LABELS[compare.m2]} минус {MONTH_LABELS[compare.m1]}. Для обращений, уникальных пользователей и Contact rate: красный — рост, зелёный — снижение. Для активных пользователей наоборот: зелёный — рост, красный — снижение. В строке ИТОГО Δ пользователей — изменение общего числа уникальных пользователей за месяц.</div>
           )}
           <div>• В строке ИТОГО «уникальных пользователей» за месяц — это число различных пользователей за месяц с учётом дедупликации; оно может быть меньше суммы по серверам, так как один пользователь может обращаться с разных серверов.</div>
-          <div>• <b style={{ color:PURPLE }}>Contact rate</b> = уникальные пользователи в Usedesk ÷ активные пользователи (из файла «Активные пользователи»). Может превышать 100%, если обращавшихся больше, чем числится активных. «—» — нет данных по активным пользователям (например, за май 2025) либо их 0.</div>
+          <div>• <b style={{ color:PURPLE }}>Contact rate</b> = {crMode === "tickets" ? "количество обращений с указанным сервером" : "уникальные пользователи в Usedesk"} ÷ активные пользователи (из файла «Активные пользователи»). Может превышать 100%, если {crMode === "tickets" ? "обращений" : "обращавшихся"} больше, чем числится активных. «—» — нет данных по активным пользователям (например, за май 2025) либо их 0.</div>
           {!aggregated.allServers && (
             <div>• Включён фильтр по серверам ({selectedServers.length} из {ALL_SERVERS.length}): карточки, ИТОГО и Contact rate посчитаны только по выбранным серверам. Пользователь учитывается, если обращался хотя бы с одного выбранного сервера.</div>
           )}
